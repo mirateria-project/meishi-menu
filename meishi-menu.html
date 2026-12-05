@@ -152,7 +152,7 @@ textarea{width:100%;min-height:120px;font-size:16px;padding:8px;border:1.5px sol
 
 <script>
 "use strict";
-const VER="2.0.0", KEY="mnu_data_v1", MAX=10;
+const VER="2.1.0", KEY="mnu_data_v1", MAX=10;
 const DEF_SHOP={name:"ミラテリア",addr:"〒901-0501 沖縄県島尻郡八重瀬町長毛379-3",tel:"098-998-6310"};
 const JA=(navigator.language||"ja").toLowerCase().startsWith("ja");
 const T=JA?{
@@ -175,7 +175,14 @@ const T=JA?{
  pos:"✋ 位置",adjT:"絵の位置合わせ",adjH:"指でずらす／＋－で大きさ。赤い枠の中が名刺に入ります",fitB:"全体を入れる",fillB:"枠いっぱい",
  tapHint:"名刺の絵をタップすると位置合わせ",big:"画像が大きくて保存できませんでした。小さめの画像にしてね",
  a4T:"A4に10枚（切ると名刺サイズ 55×91mm）",pdf:"📄 PDFで保存・印刷",pdfH:"印刷は「100%（拡大縮小なし）」で。灰色の線で切ってね",a4img:"🖼 画像で保存",
- making:"作っています…",fail:"うまくいきませんでした。もう一度押してください"
+ making:"作っています…",fail:"うまくいきませんでした。もう一度押してください",
+ aiPick:"📷 チラシの写真を撮る・選ぶ",aiHint:"写真を選ぶと、AIが料理名・値段・絵を自動で読み取ります（読み取りだけ通信が必要）",
+ aiAgain:"📷 別の写真にする",aiBusy:s=>`🤖 AIが読み取り中… ${s}秒`,aiRetry:"🔁 もう一度読み取る",
+ aiOk:n=>`🤖 ${n}個読み取りました。違う所は直してから「名刺に入れる」を押してね`,
+ eNet:"AIにつながりませんでした。通信を確認してね",eBusy:"AIが混んでいます。少し待ってもう一度押してね",eLimit:"今日のAIの回数がいっぱいかもしれません。少し時間をあけてね",
+ eTime:"時間切れでした。もう一度押してね",eKey:"AIの鍵のエラーです（Cloudflareの鍵を確認）",eNone:"料理が見つかりませんでした。写真を撮り直してね",
+ eHere:"※Claudeの画面の中では読み取れません。GitHubのアプリで使ってね",offline:"通信がないので読み取れません",
+ manual:"AIが使えないとき（チラシの文字をコピーして貼る）"
 }:{
  title:"Menu Card",items:"Dishes (max 10)",look:"Style",add:n=>`+ Add dish (${n} left)`,full:"10 dishes added",
  name:"Dish name",price:"Price (e.g. 580 / 650-700)",pic:"Pick\nimage",save:"Save one card",a4:"A4 sheet (10)",a4top:"🖨 Put 10 cards on A4 (for printing)",
@@ -197,7 +204,14 @@ const T=JA?{
  pos:"✋ Move",adjT:"Adjust picture",adjH:"Drag to move / +− to resize. Inside the red frame goes on the card",fitB:"Show whole",fillB:"Fill frame",
  tapHint:"Tap a picture on the card to adjust it",big:"Image too large to save. Please use a smaller image",
  a4T:"10 cards on A4 (cut to 55×91mm)",pdf:"📄 Save / print as PDF",pdfH:"Print at 100% (no scaling). Cut along the gray lines",a4img:"🖼 Save as image",
- making:"Making…",fail:"Something went wrong. Please try again"
+ making:"Making…",fail:"Something went wrong. Please try again",
+ aiPick:"📷 Take / pick a flyer photo",aiHint:"AI reads the dish names, prices and pictures automatically (needs internet only for reading)",
+ aiAgain:"📷 Use another photo",aiBusy:s=>`🤖 AI is reading… ${s}s`,aiRetry:"🔁 Read again",
+ aiOk:n=>`🤖 Read ${n} dishes. Fix anything wrong, then tap "Put on card"`,
+ eNet:"Could not reach the AI. Check your connection",eBusy:"The AI is busy. Wait a little and try again",eLimit:"The AI may have hit today's limit. Try later",
+ eTime:"Timed out. Please try again",eKey:"AI key error (check the Cloudflare key)",eNone:"No dishes found. Please retake the photo",
+ eHere:"※Reading does not work inside Claude. Use the GitHub app",offline:"No internet, so the AI cannot read",
+ manual:"If the AI can't be used (copy and paste the flyer text)"
 };
 const THEMES=[
  {t:"r",c:"#fdf7a8",e:"#b9e35a",line:"rgba(70,150,40,.55)",flower:"rgba(255,255,255,.35)"},
@@ -426,31 +440,43 @@ function parseFlyer(text){
    if(name&&name.length<=24&&!/営業|定休|住所|電話|TEL|時間/i.test(name))out.push({name:name.slice(0,20),price,img:"",on:false})}
   else{const c=clean(line);if(c&&c.length<=20&&!/^\d+$/.test(c)&&!/営業|定休|住所|電話|TEL|時間|メニュー/i.test(c))pend.push(c)}});
  out.forEach((c,i)=>c.on=i<MAX);return out}
+const AI_URL="https://tarot-proxy.e46-toshi-1124.workers.dev";
+const AI_PROMPT=`これは日本の飲食店のメニュー（チラシ）の写真です。載っている料理をすべて、上から下・左から右の順に読み取ってください。
+料理ごとに次の形のJSONで返してください。
+- name: 料理名（チラシの表記どおり。値段や括弧は入れない）
+- price: 値段（数字だけ。範囲は「650〜700」のように書く。「円」は付けない。見当たらなければ空文字）
+- box: その料理の「絵や写真」だけを囲む枠 [ymin, xmin, ymax, xmax]。画像全体を0〜1000とした整数。文字は枠に入れない。絵が無ければ空の配列。
+住所・電話番号・営業時間・店名などは料理ではないので入れないでください。`;
+let aiTick=null;
 function flyerUI(){
- const sel=FL.cands.filter(c=>c.on).length;
+ const sel=FL.cands.filter(c=>c.on).length,isAI=FL.cands.length&&FL.fromAI;
  fbox.innerHTML=`<h2 style="margin-top:0">${T.fT}</h2>
- <p style="font-weight:700">${T.f1}</p>
- ${FL.photo?`<img class="flyer" src="${FL.photo}" alt="">`:""}
- <button class="btn" data-a="photo" style="width:100%">${T.f1b}</button>
- <p style="font-weight:700;margin-top:14px">${T.f2}</p>
- <ol class="steps">${T.f2s.map(x=>`<li>${x}</li>`).join("")}</ol>
- <textarea id="flyTxt" placeholder="${T.ph}">${esc(FL.text)}</textarea>
- <div class="row" style="margin-top:6px"><button class="btn sub" data-a="paste">${T.paste}</button><button class="btn green" data-a="read">${T.read}</button></div>
+ ${FL.photo?`<img class="flyer" src="${FL.photo}" alt="">`:`<p class="hint" style="font-size:15px">${T.aiHint}</p>`}
+ <button class="btn ${FL.photo?"sub":"big"}" data-a="photo" style="width:100%" ${FL.busy?"disabled":""}>${FL.photo?T.aiAgain:T.aiPick}</button>
+ ${FL.busy?`<p id="flySec" style="text-align:center;font-weight:800;font-size:18px;color:#1f5fbf">${T.aiBusy(Math.round((Date.now()-FL.t0)/1000))}</p>`:""}
+ ${FL.err?`<p style="text-align:center;font-weight:800;color:#c0161d;white-space:pre-line">${esc(FL.err)}</p>${FL.photo?`<button class="btn" data-a="ai" style="width:100%">${T.aiRetry}</button>`:""}`:""}
+ ${isAI&&!FL.busy?`<p style="text-align:center;font-weight:800;color:#1e7a35">${T.aiOk(FL.cands.length)}</p>`:""}
  <div id="flyMsg" style="font-weight:700;margin:8px 0;color:#c0161d"></div>
  ${FL.cands.length?`<p style="font-weight:700">${T.f3}　${T.found(FL.cands.length)}</p>`+FL.cands.map((c,i)=>`<div class="cand">
   <button class="btn chk ${c.on?"on":""}" data-chk="${i}">${c.on?"✓":""}</button>
   ${FL.photo?`<button class="pic ${c.img?"has":""}" data-cut="${i}" style="${c.img?`background-image:url(${c.img})`:""}">${c.img?"":T.cut.replace("\n","<br>")}</button>`:""}
   <div class="fields"><input type="text" data-cn="${i}" value="${esc(c.name)}"><input type="text" data-cp="${i}" value="${esc(c.price)}"></div></div>`).join(""):""}
- <div class="row" style="margin-top:12px">${FL.cands.length?`<button class="btn green" data-a="use" ${sel?"":"disabled"}>${T.use}</button>`:""}<button class="btn sub" data-a="close">${T.cancel}</button></div>`;
- const ta=document.getElementById("flyTxt");ta.oninput=()=>FL.text=ta.value}
+ <div class="row" style="margin-top:12px">${FL.cands.length?`<button class="btn green" data-a="use" ${sel?"":"disabled"}>${T.use}</button>`:""}<button class="btn sub" data-a="close">${T.cancel}</button></div>
+ <details style="margin-top:14px;text-align:left" ${FL.manual?"open":""}><summary style="font-weight:700;font-size:14px;color:#555">${T.manual}</summary>
+ <ol class="steps">${T.f2s.map(x=>`<li>${x}</li>`).join("")}</ol>
+ <textarea id="flyTxt" placeholder="${T.ph}">${esc(FL.text)}</textarea>
+ <div class="row" style="margin-top:6px"><button class="btn sub" data-a="paste">${T.paste}</button><button class="btn green" data-a="read">${T.read}</button></div></details>`;
+ const ta=document.getElementById("flyTxt");ta.oninput=()=>FL.text=ta.value;
+ const dt=fbox.querySelector("details");dt.ontoggle=()=>FL.manual=dt.open}
 function flyMsg(t){const m=document.getElementById("flyMsg");if(m)m.textContent=t}
 document.getElementById("bFlyer").onclick=()=>{flyerUI();document.getElementById("mFlyer").classList.add("show")};
 fbox.addEventListener("input",e=>{const t=e.target;if(t.dataset.cn!==undefined)FL.cands[+t.dataset.cn].name=t.value;if(t.dataset.cp!==undefined)FL.cands[+t.dataset.cp].price=t.value});
 let confirmArm=0;
 fbox.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const a=b.dataset.a;
  if(a==="photo")document.getElementById("fileFlyer").click();
+ else if(a==="ai")aiRead();
  else if(a==="paste"){try{const t=await navigator.clipboard.readText();if(t){FL.text=t;document.getElementById("flyTxt").value=t}else flyMsg(T.pasteNg)}catch(err){flyMsg(T.pasteNg)}}
- else if(a==="read"){FL.cands=parseFlyer(FL.text);flyerUI();if(!FL.cands.length)flyMsg(T.none)}
+ else if(a==="read"){FL.cands=parseFlyer(FL.text);FL.fromAI=false;FL.err="";flyerUI();if(!FL.cands.length)flyMsg(T.none)}
  else if(a==="close")closeM("mFlyer");
  else if(a==="use"){const pick=FL.cands.filter(c=>c.on).slice(0,MAX);if(!pick.length)return;
   const filled=S.items.some(it=>(it.name||"").trim()||it.img);
@@ -462,8 +488,40 @@ fbox.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b
  else if(b.dataset.cut!==undefined){cropUI(+b.dataset.cut)}});
 document.getElementById("fileFlyer").onchange=e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
  const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{const m=1600,r=Math.min(1,m/Math.max(im.width,im.height));
-  const c=document.createElement("canvas");c.width=Math.round(im.width*r);c.height=Math.round(im.height*r);c.getContext("2d").drawImage(im,0,0,c.width,c.height);
-  FL.photo=c.toDataURL("image/jpeg",.85);flyerUI()};im.src=rd.result};rd.readAsDataURL(f)};
+  const c=document.createElement("canvas");c.width=Math.round(im.width*r);c.height=Math.round(im.height*r);const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+  FL.photo=c.toDataURL("image/jpeg",.88);FL.cands=[];FL.err="";flyerUI();aiRead()};im.src=rd.result};rd.readAsDataURL(f)};
+
+// ---- AI reading (Gemini through the Cloudflare relay; only this step needs internet) ----
+const loadImg=src=>new Promise((ok,ng)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=ng;im.src=src});
+function aiText(d){try{return(d.candidates[0].content.parts||[]).map(p=>p.text||"").join("")}catch(e){return""}}
+function aiParse(s){s=(s||"").replace(/```(?:json)?/gi,"").trim();let v=null;
+ try{v=JSON.parse(s)}catch(e){const i=s.indexOf("["),j=s.lastIndexOf("]");if(i>=0&&j>i){try{v=JSON.parse(s.slice(i,j+1))}catch(e2){}}}
+ if(v&&!Array.isArray(v)){v=v.items||v.dishes||v.menu||Object.values(v).find(Array.isArray)||null}
+ return Array.isArray(v)?v.filter(o=>o&&typeof o==="object"&&String(o.name||"").trim()):[]}
+function aiPrice(p){p=z2h(String(p==null?"":p)).replace(/[（()）\s]|円|税込|¥|yen/gi,"").replace(/[~～\-－]/g,"〜");return p.slice(0,14)}
+function aiCrop(im,box){if(!Array.isArray(box)||box.length<4)return"";let[y0,x0,y1,x1]=box.map(Number);if([y0,x0,y1,x1].some(v=>!isFinite(v)))return"";
+ if(y1<y0)[y0,y1]=[y1,y0];if(x1<x0)[x0,x1]=[x1,x0];const W=im.naturalWidth,H=im.naturalHeight,pw=(x1-x0)*.03,ph=(y1-y0)*.03;
+ const sx=Math.max(0,(x0-pw)/1000*W),sy=Math.max(0,(y0-ph)/1000*H),ex=Math.min(W,(x1+pw)/1000*W),ey=Math.min(H,(y1+ph)/1000*H);
+ if(ex-sx<12||ey-sy<12)return"";return shrink(im,sx,sy,ex-sx,ey-sy)}
+function aiErr(st,txt){if(st===429)return T.eLimit;if(st===503||st===500)return T.eBusy;if(st===504)return T.eTime;if(/API.?key/i.test(txt||"")||st===401||st===403)return T.eKey;return T.fail+" ("+st+")"}
+async function aiRead(){if(FL.busy||!FL.photo)return;
+ FL.busy=true;FL.err="";FL.cands=[];FL.t0=Date.now();flyerUI();
+ clearInterval(aiTick);aiTick=setInterval(()=>{const el=document.getElementById("flySec");if(el)el.textContent=T.aiBusy(Math.round((Date.now()-FL.t0)/1000))},1000);
+ try{
+  if(navigator.onLine===false)throw{m:T.offline};
+  const body={contents:[{role:"user",parts:[{inlineData:{mimeType:"image/jpeg",data:FL.photo.split(",")[1]}},{text:AI_PROMPT}]}],
+   generationConfig:{temperature:.1,responseMimeType:"application/json",responseSchema:{type:"ARRAY",items:{type:"OBJECT",properties:{name:{type:"STRING"},price:{type:"STRING"},box:{type:"ARRAY",items:{type:"INTEGER"}}},required:["name","price","box"]}}}};
+  const ctrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),85000);let r,txt;
+  try{r=await fetch(AI_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:ctrl.signal});txt=await r.text()}
+  catch(e){throw{m:e&&e.name==="AbortError"?T.eTime:T.eNet+(/github\.io$/.test(location.hostname)?"":"\n"+T.eHere)}}
+  finally{clearTimeout(to)}
+  if(!r.ok)throw{m:aiErr(r.status,txt)};
+  let d;try{d=JSON.parse(txt)}catch(e){throw{m:T.fail}}
+  const arr=aiParse(aiText(d));if(!arr.length)throw{m:T.eNone};
+  const im=await loadImg(FL.photo);
+  FL.cands=arr.slice(0,30).map((o,i)=>({name:String(o.name).trim().slice(0,20),price:aiPrice(o.price),img:aiCrop(im,o.box),on:i<MAX}));FL.fromAI=true;
+ }catch(e){FL.err=(e&&e.m)||T.fail}
+ FL.busy=false;clearInterval(aiTick);flyerUI()}
 let CR=null;
 function cropUI(i){CR={i,box:null};
  fbox.innerHTML=`<h2 style="margin-top:0">${T.cropT}</h2><div class="cropwrap" id="cw"><img id="cimg" src="${FL.photo}" alt=""><div class="cropbox" id="cb"></div></div>
