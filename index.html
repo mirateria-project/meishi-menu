@@ -74,6 +74,15 @@ textarea{width:100%;min-height:120px;font-size:16px;padding:8px;border:1.5px sol
 #adjMini{width:120px;aspect-ratio:55/91;border-radius:4px;box-shadow:0 3px 10px rgba(0,0,0,.3);display:block;margin:6px auto}
 #a4mini{width:100%;max-width:260px;display:block;margin:4px auto 6px;border:1px solid #ccc;box-shadow:0 3px 10px rgba(0,0,0,.2)}
 .hint{font-size:13px;color:#555;text-align:center!important}
+.btn.hist{background:linear-gradient(135deg,#1f5fbf,#7b3fd0)}
+.hrow{display:flex;gap:8px;align-items:center;border-bottom:1px solid #eee;padding:8px 0;text-align:left}
+.hrow.cur{background:#fff8d6;border-radius:10px}
+.hrow img{width:52px;aspect-ratio:55/91;flex:none;border-radius:4px;border:1px solid #ccc;max-height:none}
+.hrow .hi{flex:1;min-width:0}
+.hrow .hi input{font-size:15px;padding:6px;border:1.5px solid #ccd;border-radius:8px;width:100%;font-family:inherit}
+.hrow .hi small{display:block;color:#666;font-size:12px;margin-top:3px}
+.hrow .hb{display:flex;flex-direction:column;gap:5px;flex:none}
+.hrow .hb .btn{padding:7px 8px;font-size:14px;box-shadow:0 3px 0 rgba(0,0,0,.25)}
 </style>
 </head>
 <body>
@@ -85,6 +94,8 @@ textarea{width:100%;min-height:120px;font-size:16px;padding:8px;border:1.5px sol
   <div class="preview"><canvas id="card" width="650" height="1075"></canvas></div>
   <div class="info" id="info"></div>
   <button class="btn big" id="bA4top" style="width:100%"></button>
+  <div class="row" style="margin-top:10px"><button class="btn hist" id="bHist"></button><button class="btn green" id="bNew"></button></div>
+  <div class="info" id="curName" style="margin-top:6px;font-weight:700"></div>
 
   <div class="panel">
     <h2 id="tItems"></h2>
@@ -130,6 +141,13 @@ textarea{width:100%;min-height:120px;font-size:16px;padding:8px;border:1.5px sol
   <div class="row" style="margin-top:8px"><button class="btn green" id="bAdjOk"></button><button class="btn sub" id="bAdjNo"></button></div>
 </div></div>
 
+<div class="modal" id="mHist"><div class="box">
+  <h2 id="tHistT" style="margin:0 0 4px;font-size:18px"></h2>
+  <p id="tHistH" class="hint"></p>
+  <div id="histList"></div>
+  <p id="histMsg" class="hint" style="font-weight:700;color:#c0161d"></p>
+  <button class="btn sub" id="bClose4" style="width:100%;margin-top:8px"></button>
+</div></div>
 <div class="modal" id="mImg"><div class="box">
   <img id="outImg" alt="">
   <p id="tLong" class="hint"></p>
@@ -152,7 +170,7 @@ textarea{width:100%;min-height:120px;font-size:16px;padding:8px;border:1.5px sol
 
 <script>
 "use strict";
-const VER="2.1.0", KEY="mnu_data_v1", MAX=10;
+const VER="2.2.0", KEY="mnu_data_v1", MAX=10;
 const DEF_SHOP={name:"ミラテリア",addr:"〒901-0501 沖縄県島尻郡八重瀬町長毛379-3",tel:"098-998-6310"};
 const JA=(navigator.language||"ja").toLowerCase().startsWith("ja");
 const T=JA?{
@@ -182,7 +200,11 @@ const T=JA?{
  eNet:"AIにつながりませんでした。通信を確認してね",eBusy:"AIが混んでいます。少し待ってもう一度押してね",eLimit:"今日のAIの回数がいっぱいかもしれません。少し時間をあけてね",
  eTime:"時間切れでした。もう一度押してね",eKey:"AIの鍵のエラーです（Cloudflareの鍵を確認）",eNone:"料理が見つかりませんでした。写真を撮り直してね",
  eHere:"※Claudeの画面の中では読み取れません。GitHubのアプリで使ってね",offline:"通信がないので読み取れません",
- manual:"AIが使えないとき（チラシの文字をコピーして貼る）"
+ manual:"AIが使えないとき（チラシの文字をコピーして貼る）",
+ hist:"📚 履歴",newM:"＋ 新しく作る",histT:"履歴（作ったメニュー）",histH:"自動で残ります。「呼び出す」で続きから直せます",
+ load:"呼び出す",copy:"コピー",histDel:"🗑",histDel2:"もう一度押すと消えます",now:"作業中",empty:"まだ履歴はありません",
+ dishes:n=>`${n}品`,curN:s=>`作業中：${s}`,newDone:"新しいメニューにしました（前のは履歴に残っています）",
+ loaded:"呼び出しました",copied:"コピーを作りました",noDB:"この端末では履歴が使えません",autoName:(a,n)=>n>1?`${a} ほか${n-1}品`:a,noName:"名前なし"
 }:{
  title:"Menu Card",items:"Dishes (max 10)",look:"Style",add:n=>`+ Add dish (${n} left)`,full:"10 dishes added",
  name:"Dish name",price:"Price (e.g. 580 / 650-700)",pic:"Pick\nimage",save:"Save one card",a4:"A4 sheet (10)",a4top:"🖨 Put 10 cards on A4 (for printing)",
@@ -211,7 +233,11 @@ const T=JA?{
  eNet:"Could not reach the AI. Check your connection",eBusy:"The AI is busy. Wait a little and try again",eLimit:"The AI may have hit today's limit. Try later",
  eTime:"Timed out. Please try again",eKey:"AI key error (check the Cloudflare key)",eNone:"No dishes found. Please retake the photo",
  eHere:"※Reading does not work inside Claude. Use the GitHub app",offline:"No internet, so the AI cannot read",
- manual:"If the AI can't be used (copy and paste the flyer text)"
+ manual:"If the AI can't be used (copy and paste the flyer text)",
+ hist:"📚 History",newM:"+ New menu",histT:"History (your menus)",histH:"Saved automatically. Tap \"Open\" to keep editing",
+ load:"Open",copy:"Copy",histDel:"🗑",histDel2:"Tap again to delete",now:"Editing",empty:"No history yet",
+ dishes:n=>`${n} dishes`,curN:s=>`Editing: ${s}`,newDone:"Started a new menu (the old one is in History)",
+ loaded:"Opened",copied:"Made a copy",noDB:"History can't be used on this device",autoName:(a,n)=>n>1?`${a} +${n-1}`:a,noName:"No name"
 };
 const THEMES=[
  {t:"r",c:"#fdf7a8",e:"#b9e35a",line:"rgba(70,150,40,.55)",flower:"rgba(255,255,255,.35)"},
@@ -238,10 +264,10 @@ function getImg(src){if(!src)return null;if(imgCache[src])return imgCache[src];c
 
 // ---- auto save ----
 let tmr=null,bigWarned=0;
-function saveNow(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){if(Date.now()-bigWarned>8000){bigWarned=Date.now();const el=document.getElementById("info");if(el){el.textContent="⚠ "+T.big;el.style.color="#c0161d";setTimeout(()=>{el.style.color="";draw()},6000)}}}}
-function save(){clearTimeout(tmr);tmr=setTimeout(saveNow,250)}
-addEventListener("pagehide",saveNow);
-document.addEventListener("visibilitychange",()=>{if(document.hidden)saveNow()});
+function saveNow(){histSoon();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){if(Date.now()-bigWarned>8000){bigWarned=Date.now();const el=document.getElementById("info");if(el){el.textContent="⚠ "+T.big;el.style.color="#c0161d";setTimeout(()=>{el.style.color="";draw()},6000)}}}}
+function save(){clearTimeout(tmr);tmr=setTimeout(saveNow,250);histSoon()}
+addEventListener("pagehide",()=>{saveNow();histFlush()});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){saveNow();histFlush()}});
 
 // ---- beep (buttons only) ----
 let ac=null;
@@ -479,9 +505,8 @@ fbox.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b
  else if(a==="read"){FL.cands=parseFlyer(FL.text);FL.fromAI=false;FL.err="";flyerUI();if(!FL.cands.length)flyMsg(T.none)}
  else if(a==="close")closeM("mFlyer");
  else if(a==="use"){const pick=FL.cands.filter(c=>c.on).slice(0,MAX);if(!pick.length)return;
-  const filled=S.items.some(it=>(it.name||"").trim()||it.img);
-  if(filled&&Date.now()-confirmArm>4000){confirmArm=Date.now();flyMsg(T.replace);return}confirmArm=0;
-  S.items=pick.map(c=>({name:c.name,price:c.price,img:c.img,z:1,px:0,py:0}));saveNow();render();closeM("mFlyer")}
+  if(hasContent())await histFlush();
+  S.hid="";S.hname="";S.items=pick.map(c=>({name:c.name,price:c.price,img:c.img,z:1,px:0,py:0}));saveNow();render();closeM("mFlyer")}
  else if(a==="cropok"){cropDone()}
  else if(a==="cropback"){flyerUI()}
  else if(b.dataset.chk!==undefined){const c=FL.cands[+b.dataset.chk];if(!c.on&&FL.cands.filter(x=>x.on).length>=MAX){flyMsg(T.maxN);return}c.on=!c.on;flyerUI()}
@@ -632,6 +657,73 @@ document.getElementById("homeImg").onclick=()=>{const o=document.getElementById(
 const openHome=()=>document.getElementById("mHome").classList.add("show");
 document.getElementById("bHome").onclick=openHome;document.getElementById("bHome2").onclick=openHome;
 
+
+// ---- history (IndexedDB: keeps many menus until you delete them) ----
+const HDB={db:null,ok:true};
+function hOpen(){if(HDB.db)return Promise.resolve(HDB.db);
+ return new Promise((ok,ng)=>{try{const r=indexedDB.open("mnu_history",1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore("menus",{keyPath:"id"})};
+  r.onsuccess=()=>{HDB.db=r.result;ok(HDB.db)};r.onerror=()=>ng(r.error)}catch(e){ng(e)}})}
+function hTx(mode,fn){return hOpen().then(db=>new Promise((ok,ng)=>{const tx=db.transaction("menus",mode),st=tx.objectStore("menus");const r=fn(st);
+ tx.oncomplete=()=>ok(r&&r.result);tx.onerror=()=>ng(tx.error);tx.onabort=()=>ng(tx.error)}))}
+const hAll=()=>hTx("readonly",st=>st.getAll()).then(a=>(a||[]).sort((x,y)=>y.updated-x.updated));
+const hGet=id=>hTx("readonly",st=>st.get(id));
+const hPut=o=>hTx("readwrite",st=>st.put(o));
+const hDel=id=>hTx("readwrite",st=>st.delete(id));
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+function hasContent(){return S.items.some(it=>(it.name||"").trim()||it.img)}
+function autoName(){const f=S.items.find(it=>(it.name||"").trim());return f?T.autoName(f.name.trim(),S.items.filter(it=>(it.name||"").trim()||it.img).length):T.noName}
+function curName(){return(S.hname||"").trim()||autoName()}
+function thumb(){const c=document.createElement("canvas");c.width=132;c.height=218;drawCard(c.getContext("2d"),132,218,false);return c.toDataURL("image/jpeg",.7)}
+function snap(){const d=JSON.parse(JSON.stringify(S));delete d.hid;delete d.hname;return d}
+var htmr=null,hDirty=false;
+function histSoon(){hDirty=true;clearTimeout(htmr);htmr=setTimeout(histFlush,900)}
+async function histFlush(){clearTimeout(htmr);if(!HDB.ok||!hasContent()||(S.hid&&!hDirty))return;hDirty=false;
+ try{const now=Date.now();let created=now;
+  if(!S.hid){S.hid="m"+now.toString(36)+Math.random().toString(36).slice(2,6);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+  else{const old=await hGet(S.hid);if(old)created=old.created}
+  await hPut({id:S.hid,name:(S.hname||"").trim(),auto:autoName(),created,updated:now,data:snap(),thumb:thumb()});showCur()}
+ catch(e){HDB.ok=false}}
+function showCur(){const el=document.getElementById("curName");if(el)el.textContent=hasContent()?T.curN(curName()):""}
+function fmtD(t){const d=new Date(t),z=n=>String(n).padStart(2,"0");return`${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`}
+function applyData(d,id,name){const keepShop=S.shop;S=Object.assign({items:[{name:"",price:"",img:""}],theme:0,font:0,shop:Object.assign({},DEF_SHOP),mode:0},JSON.parse(JSON.stringify(d)));
+ if(!S.shop||typeof S.shop!=="object")S.shop=keepShop||Object.assign({},DEF_SHOP);
+ S.items=(S.items||[]).slice(0,MAX);if(!S.items.length)S.items=[{name:"",price:"",img:""}];S.hid=id;S.hname=name||"";refreshAll()}
+function refreshAll(){[["sName","name"],["sAddr","addr"],["sTel","tel"]].forEach(([id,k])=>{document.getElementById(id).value=S.shop[k]||""});
+ seg("segTheme",T.themes,"theme");seg("segFont",T.fonts,"font");seg("segMode",T.modes,"mode");
+ try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}render();showCur()}
+let hDelArm="";
+async function histUI(msg){const L=document.getElementById("histList");document.getElementById("histMsg").textContent=msg||"";
+ let a=[];try{await histFlush();a=await hAll()}catch(e){HDB.ok=false}
+ if(!HDB.ok){L.innerHTML=`<p class="hint">${T.noDB}</p>`;return}
+ if(!a.length){L.innerHTML=`<p class="hint" style="font-size:15px">${T.empty}</p>`;return}
+ L.innerHTML=a.map(o=>{const n=(o.data&&o.data.items||[]).filter(it=>(it.name||"").trim()||it.img).length,cur=o.id===S.hid;
+  return`<div class="hrow ${cur?"cur":""}"><img src="${o.thumb||""}" alt="">
+  <div class="hi"><input data-hn="${o.id}" value="${esc(o.name)}" placeholder="${esc(o.auto||T.noName)}" maxlength="30">
+  <small>${cur?"✏ "+T.now+"　":""}${fmtD(o.updated)}　${T.dishes(n)}</small></div>
+  <div class="hb">${cur?"":`<button class="btn" data-hl="${o.id}">${T.load}</button>`}
+  <button class="btn sub" data-hc="${o.id}">${T.copy}</button>
+  <button class="btn red" data-hd="${o.id}">${hDelArm===o.id?"？":T.histDel}</button></div></div>`}).join("")}
+const hl=document.getElementById("histList");
+hl.addEventListener("input",async e=>{const id=e.target.dataset.hn;if(!id)return;const v=e.target.value;
+ if(id===S.hid){S.hname=v;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(x){}showCur()}
+ try{const o=await hGet(id);if(o){o.name=v;await hPut(o)}}catch(x){}});
+hl.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
+ try{
+ if(b.dataset.hl){await histFlush();const o=await hGet(b.dataset.hl);if(!o)return;applyData(o.data,o.id,o.name);closeM("mHist");flash(T.loaded)}
+ else if(b.dataset.hc){await histFlush();const o=await hGet(b.dataset.hc);if(!o)return;applyData(o.data,"",(o.name?o.name+" (2)":""));await histFlush();histUI(T.copied)}
+ else if(b.dataset.hd){const id=b.dataset.hd;
+  if(hDelArm!==id){hDelArm=id;histUI(T.histDel2);setTimeout(()=>{if(hDelArm===id){hDelArm="";histUI()}},2500);return}
+  hDelArm="";await hDel(id);
+  if(id===S.hid){S.hid="";S.hname="";S.items=[{name:"",price:"",img:""}];refreshAll()}
+  histUI()}
+ }catch(x){document.getElementById("histMsg").textContent=T.fail}});
+function flash(t){const el=document.getElementById("curName");if(!el)return;el.textContent="✅ "+t;el.style.color="#1e7a35";setTimeout(()=>{el.style.color="";showCur()},2500)}
+document.getElementById("bHist").onclick=()=>{hDelArm="";document.getElementById("mHist").classList.add("show");histUI()};
+document.getElementById("bClose4").onclick=()=>closeM("mHist");
+document.getElementById("bNew").onclick=async()=>{if(hasContent())await histFlush();
+ S.hid="";S.hname="";S.items=[{name:"",price:"",img:""}];refreshAll();flash(T.newDone)};
+
 // ---- texts ----
 const $t=(id,v)=>{document.getElementById(id).textContent=v};
 document.title=T.title;$t("tTitle",T.title);$t("tItems",T.items);$t("tLook",T.look);$t("tShop",T.shop);
@@ -640,11 +732,12 @@ $t("bSave","🖼 "+T.save);$t("bA4","🖨 "+T.a4);$t("bA4top",T.a4top);$t("bFull
 $t("tLong",T.long);$t("bShare",T.share);$t("bClose1",T.close);$t("bClose2",T.close);$t("bClose3",T.close);
 $t("tA4T",T.a4T);$t("bPdf",T.pdf);$t("tPdfH",T.pdfH);$t("bA4img",T.a4img);
 $t("tAdjT",T.adjT);$t("tAdjH",T.adjH);$t("bAdjFit",T.fitB);$t("bAdjFill",T.fillB);$t("bAdjOk","✅ "+T.ok);$t("bAdjNo",T.cancel);$t("bFlyer",T.flyer);
-$t("tHomeT",T.homeT);$t("tHomeI",T.homeI);$t("tHomeA",T.homeA);$t("ver","MNU v"+VER);
+$t("tHomeT",T.homeT);$t("tHomeI",T.homeI);$t("tHomeA",T.homeA);$t("ver","MNU v"+VER);$t("bHist",T.hist);$t("bNew",T.newM);$t("tHistT",T.histT);$t("tHistH",T.histH);$t("bClose4",T.close);
 if("serviceWorker" in navigator&&location.protocol==="https:"&&!/claude/.test(location.hostname)){
  navigator.serviceWorker.register("sw.js").then(r=>{r.update();document.addEventListener("visibilitychange",()=>{if(!document.hidden)r.update()})}).catch(()=>{});
  let rl=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(rl)return;rl=true;saveNow();location.reload()})}
-seg("segTheme",T.themes,"theme");seg("segFont",T.fonts,"font");seg("segMode",T.modes,"mode");render();
+seg("segTheme",T.themes,"theme");seg("segFont",T.fonts,"font");seg("segMode",T.modes,"mode");render();showCur();
+if(hasContent())setTimeout(async()=>{try{if(!S.hid||!(await hGet(S.hid)))hDirty=true;histFlush()}catch(e){}},600);
 </script>
 <div id="cfNote" style="position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.82);display:none;align-items:center;justify-content:center;padding:20px" role="button"><div style="background:#fff;color:#d40000;font-weight:900;font-size:20px;line-height:1.6;border:4px solid #d40000;border-radius:18px;padding:20px;max-width:520px;text-align:center;font-family:'Hiragino Maru Gothic ProN','Hiragino Sans',sans-serif"><span id="cfNoteT"></span><small id="cfNoteS" style="display:block;color:#333;font-size:14px;margin-top:10px;font-weight:700"></small></div></div>
 <script>
